@@ -55,12 +55,12 @@ def test_sous_le_seuil_zero():
 
 
 def test_retrouve_excel_vulgarisateur():
-    """Conventions de l'Excel : jour jusqu'à 23h, occupation 0–9h + 17–23h."""
+    """Conventions de l'Excel : jour de 6h à 22h incluses (5 < Hleg ≤ 22), occupation 0–9h + 17–23h."""
     t = np.tile(journee_lissee(), NB_JOURS)
     occ_jour = np.isin(HEURES, list(range(0, 10)) + list(range(17, 24)))
-    dh_occ = calculer_dh(t, heure_fin_jour=23, occupation=np.tile(occ_jour, NB_JOURS))
+    dh_occ = calculer_dh(t, heure_debut_jour=5, heure_fin_jour=22, occupation=np.tile(occ_jour, NB_JOURS))
     assert np.isclose(dh_occ / NB_JOURS, 52.47, atol=0.01)
-    assert np.isclose(calculer_dh(t, heure_fin_jour=23) / NB_JOURS, 118.17, atol=0.01)
+    assert np.isclose(calculer_dh(t, heure_debut_jour=5, heure_fin_jour=22) / NB_JOURS, 118.17, atol=0.01)
 
 
 # ============================================================
@@ -120,10 +120,10 @@ def test_usage_autre_adaptatif_la_nuit():
 
 
 def test_decalage_utc():
-    """Série en UTC, été (+2) : l'heure UTC 4 est 6h légale → jour."""
+    """Série en UTC, été (+2) : l'heure UTC 5 est Hleg 7 → jour ; UTC 4 (Hleg 6) et UTC 21 (Hleg 23) → nuit."""
     res = calculer_dh(T_30, decalage_heure=2, details=True)
-    assert np.isclose(res["seuil_horaire"][4], 28.0)
-    assert np.isclose(res["seuil_horaire"][3], 26.0)
+    assert np.isclose(res["seuil_horaire"][5], 28.0) and np.isclose(res["seuil_horaire"][20], 28.0)
+    assert np.isclose(res["seuil_horaire"][4], 26.0) and np.isclose(res["seuil_horaire"][21], 26.0)
 
 
 def test_indicateurs_pedagogiques():

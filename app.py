@@ -4,6 +4,8 @@
 ============================================================
  Lancement local :  streamlit run app.py
  Onglets : Accueil · ① Analyser · ② Comparer · ③ Créer · ④ Exporter · Méthode & sources
+ Menu de gauche : fichier en cours, réglages.
+ En-tête : petit bouton d'import (ouverture directe d'un ou deux CSV, 0.9.25), discret, à droite.
  Seul l'onglet ouvert est calculé (navigation dans le bloc fixe du haut).
  Réglage par défaut : RE2020 (config/reglages.py).
  Ce fichier ne fait que charger les données (en cache) et aiguiller
@@ -17,14 +19,17 @@ import numpy as np
 import streamlit as st
 
 from calcul.analyse import analyser
+from calcul.brasseurs import MODE_LIMITE, appliquer_brasseurs
 from calcul.hypotheses import (CHEMIN_HYPOTHESES, CHEMIN_INDICATEURS, charger_hypotheses, charger_indicateurs,
-                               remplacer_reperes, valeur)
+                               regle_heure_hiver, remplacer_reperes, valeur)
 from calcul.indicateurs import calculer_indicateurs, valeurs
+from calcul.import_rapide import lire_seuil
+from calcul.interieur import rattacher_exterieur, rattacher_seuil
 from calcul.serie import CHEMIN_CATALOGUE, charger_catalogue, charger_serie, lire_fichier_importe
 from config.reglages import (FAMILLE_IMPORTES, ONGLET_ACCUEIL, ONGLET_ANALYSER, ONGLET_COMPARER, ONGLET_CREER,
                              ONGLET_EXPORTER, ONGLET_METHODE, ONGLETS, REGLAGE_RE2020)
 from export.export import FichierExport
-from interface import (choix_fichier, erreurs, memoire, menu_reglages, onglet_accueil, onglet_analyser,
+from interface import (choix_fichier, depot_rapide, erreurs, memoire, menu_reglages, onglet_accueil, onglet_analyser,
                        onglet_comparer, onglet_creer, onglet_exporter, onglet_methode)
 from interface.composants import haut_de_page, pied
 
@@ -65,7 +70,7 @@ def _serie_enregistree(identifiant, signature):
     hyp, _ = _hypotheses(signature)
     ligne = _catalogue(signature).set_index("id").loc[identifiant].to_dict()
     ligne["id"] = identifiant
-    serie = charger_serie(ligne, int(valeur(hyp, "decalage_heure_ete")))
+    serie = charger_serie(ligne, int(valeur(hyp, "decalage_heure_ete")), regle_heure_hiver(hyp))
     serie.t.setflags(write=False)
     return serie
 
@@ -106,8 +111,22 @@ def _resume(cle):
     return _resume_enregistre(cle, SIGNATURE) if cle in IDS_CATALOGUE else _resumer(serie_par_cle(cle))
 
 
-def _importer_fichier(contenu, nom, base):
-    s = lire_fichier_importe(contenu, nom, base, int(valeur(HYP, "decalage_heure_ete")), int(valeur(HYP, "trou_max_heures")))
+def _importer_fichier(contenu, nom, base, nature="météo", type_temperature="opérative", exterieur=None, correction=0.0,
+                      brasseurs=None, seuil=None):
+    """Import d'un fichier ; un fichier intérieur reçoit sa température extérieure de référence (catalogue),
+    ses brasseurs d'air éventuels (0.9.24) et, en ouverture directe, son fichier de seuil (0.9.25) :
+    seuil = (contenu, nom) → limite de confort lue dans ce fichier (mode « limite du fichier »)."""
+    decalage, trou_max = int(valeur(HYP, "decalage_heure_ete")), int(valeur(HYP, "trou_max_heures"))
+    s = lire_fichier_importe(contenu, nom, base, decalage, trou_max, regle_heure_hiver(HYP), nature, type_temperature)
+    if seuil is not None and not s.est_interieur:
+        raise ValueError("Un fichier de seuil ne s'applique qu'à un fichier intérieur.")
+    if s.est_interieur:
+        rattacher_exterieur(s, _serie_enregistree(exterieur, SIGNATURE), correction, exterieur)
+        if seuil is not None:
+            contenu_seuil, nom_seuil = seuil
+            rattacher_seuil(s, lire_seuil(contenu_seuil, nom_seuil, base, decalage, trou_max), nom_seuil)
+            brasseurs = {"mode": MODE_LIMITE, "source": nom_seuil}
+        appliquer_brasseurs(s, brasseurs)
     s.meta.setdefault("famille", FAMILLE_IMPORTES)
     return s
 
@@ -140,7 +159,13 @@ def main():
     # Onglet Comparer : le second fichier est chargé tôt pour afficher son nom dans le haut de page
     serie_b = serie_par_cle(choix_fichier.cle_seconde(SOURCES)) if st.session_state.get("onglet") == ONGLET_COMPARER \
         else None
-    onglet = haut_de_page(serie_a, ONGLETS, "onglet", serie_b)   # en-tête, onglets, nom(s) du fichier : bloc fixe
+    # bloc fixe : en-tête (+ bouton d'import : ouverture directe d'un ou deux CSV), onglets, nom(s) du fichier
+    onglet = haut_de_page(serie_a, ONGLETS, "onglet", serie_b, lambda: depot_rapide.bouton(SOURCES))
+    if onglet != ONGLET_ACCUEIL:                                 # réglages supposés d'une ouverture directe (0.9.25)
+        visibles = [choix_fichier.cle_courante(SOURCES)]
+        if onglet in (ONGLET_COMPARER, ONGLET_EXPORTER):
+            visibles.append(choix_fichier.cle_seconde(SOURCES))
+        depot_rapide.bandeau(visibles, SOURCES)
 
     def analyser_serie(serie):
         return analyser(serie, reglage, HYP)

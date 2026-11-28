@@ -84,8 +84,8 @@ def test_exemple_h1a_th_d_contre_tracc():
         ind = REGISTRE[i]
         return ampleur(va, vb, round(round(vb, dec) - round(va, dec), dec), ind.mode_ampleur, ind.seuil_ampleur)
 
-    # DH : +7 % depuis la 0.9.18 (occupation de l'annexe III, absents de 9h à 17h) ; +3 % avant
-    attendu = {"dh": (7, 0.14, 0), "heures_chaudes": (70, 0.70, 2), "dh_nuit": (-31, 0.62, 1),
+    # DH : +6 % depuis la 0.9.20 (jour = Hleg de 7 à 22, comme le moteur Th-BCE) ; +7 % en 0.9.18, +3 % avant
+    attendu = {"dh": (6, 0.13, 0), "heures_chaudes": (70, 0.70, 2), "dh_nuit": (-41, 0.82, 2),
                "nuits_24": (2, 0.40, 1), "t_moyenne": (1.9, 0.63, 1)}
     for i, (valeur, remplissage, niveau) in attendu.items():
         j = jauge(i)

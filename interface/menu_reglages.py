@@ -2,7 +2,8 @@
 ============================================================
  MENU DES RÉGLAGES (barre latérale, partie repliée)
 ============================================================
- Méthode DH, occupation, critères de la journée et de la semaine,
+ Méthode DH, occupation, critères de la journée et de la semaine
+ (et « même journée / même semaine » pour l'onglet Comparer),
  lignes horizontales, indicateurs affichés et leur ordre.
 
  Le réglage de référence est gardé À PART des boutons du menu :
@@ -19,18 +20,22 @@ import streamlit as st
 from calcul.hypotheses import remplacer_reperes
 from config.reglages import (LIBELLE_SEUILS_DH, LIBELLES_CRITERE_JOURNEE, LIBELLES_CRITERE_SEMAINE, LIBELLES_METHODE,
                              REGLAGE_RE2020)
+from interface import fenetre_occupation
 
 # ============================================================
 # PARAMÈTRES
 # ============================================================
 CLES_REGLAGE = {"methode": "r_methode", "occupation": "r_occupation",           # clés des boutons du menu
-                "critere_journee": "r_journee", "critere_semaine": "r_semaine"}
+                "critere_journee": "r_journee", "critere_semaine": "r_semaine",
+                "meme_journee": "r_meme_journee", "meme_semaine": "r_meme_semaine"}
 CLE_REGLAGE_COURANT = "reglage_courant"  # réglage de référence, gardé à part des boutons
 CLE_GENERATION_BOUTONS = "generation_boutons"   # change à chaque retour au réglage RE2020
 CLE_INDICATEURS = "r_indicateurs"        # ordre des cartes choisi dans le menu (gardé dans le navigateur)
 CLE_LIGNES = "lignes"                    # lignes horizontales (gardées dans le navigateur)
 CLE_TETE = "indicateur_tete"             # liste « Placer en tête »
 LIGNE_PROPOSEE = 35.0                    # valeur proposée pour une nouvelle ligne horizontale (°C)
+AIDE_MEME = ("Onglet Comparer : les deux fichiers sont montrés aux mêmes dates, celles de la {periode} la plus "
+             "chaude du fichier de l'onglet Analyser (au lieu de la {periode} la plus chaude de chacun).")
 
 
 # ============================================================
@@ -38,7 +43,10 @@ LIGNE_PROPOSEE = 35.0                    # valeur proposée pour une nouvelle li
 # ============================================================
 
 def _reglage_courant() -> dict:
-    return st.session_state.setdefault(CLE_REGLAGE_COURANT, {k: REGLAGE_RE2020[k] for k in CLES_REGLAGE})
+    courant = st.session_state.setdefault(CLE_REGLAGE_COURANT, {k: REGLAGE_RE2020[k] for k in CLES_REGLAGE})
+    for k in CLES_REGLAGE:                          # réglage gardé d'une version qui n'avait pas encore cette clé
+        courant.setdefault(k, REGLAGE_RE2020[k])
+    return courant
 
 
 def _cle_bouton(cle) -> str:
@@ -56,6 +64,7 @@ def _reinitialiser(ordre_defaut):
     st.session_state[CLE_GENERATION_BOUTONS] = st.session_state.get(CLE_GENERATION_BOUTONS, 0) + 1
     st.session_state[CLE_LIGNES] = list(REGLAGE_RE2020["lignes"])
     st.session_state[CLE_INDICATEURS] = list(ordre_defaut)
+    fenetre_occupation.revenir_logement()           # scénario d'occupation personnalisé oublié
 
 
 # ============================================================
@@ -99,15 +108,24 @@ def afficher(indicateurs: dict, ordre_defaut: list, hyp: dict) -> dict:
         methodes, journees, semaines = list(LIBELLES_METHODE), list(LIBELLES_CRITERE_JOURNEE), list(LIBELLES_CRITERE_SEMAINE)
         st.radio(LIBELLE_SEUILS_DH, methodes, index=methodes.index(courant["methode"]), format_func=LIBELLES_METHODE.get,
                  horizontal=True, key=_cle_bouton("methode"), on_change=_copier_bouton, args=("methode",))
-        st.toggle("DH en occupation (logement)", value=courant["occupation"], key=_cle_bouton("occupation"),
+        st.toggle("DH en occupation", value=courant["occupation"], key=_cle_bouton("occupation"),
                   on_change=_copier_bouton, args=("occupation",))
+        if courant["occupation"]:                   # scénario en cours + fenêtre de saisie (0.9.20)
+            st.caption(fenetre_occupation.resume_applique())
+            if st.button("Modifier l'occupation…", key="ouvrir_occupation", width="stretch"):
+                fenetre_occupation.fenetre()
         st.radio("Journée la + chaude selon", journees, index=journees.index(courant["critere_journee"]),
                  format_func=LIBELLES_CRITERE_JOURNEE.get, horizontal=True, key=_cle_bouton("critere_journee"),
                  on_change=_copier_bouton, args=("critere_journee",))
+        st.toggle("Afficher la même journée", value=courant["meme_journee"], key=_cle_bouton("meme_journee"),
+                  on_change=_copier_bouton, args=("meme_journee",), help=AIDE_MEME.format(periode="journée"))
         st.radio("Semaine la + chaude selon", semaines, index=semaines.index(courant["critere_semaine"]),
                  format_func=LIBELLES_CRITERE_SEMAINE.get, key=_cle_bouton("critere_semaine"),
                  on_change=_copier_bouton, args=("critere_semaine",))
+        st.toggle("Afficher la même semaine", value=courant["meme_semaine"], key=_cle_bouton("meme_semaine"),
+                  on_change=_copier_bouton, args=("meme_semaine",), help=AIDE_MEME.format(periode="semaine"))
         reglage = dict(courant)                     # les calculs lisent le réglage de référence
+        reglage["occupation_perso"] = st.session_state.get(fenetre_occupation.CLE_OCCUPATION_PERSO)
         lignes = st.multiselect("Lignes horizontales (°C)", st.session_state[CLE_LIGNES],
                                 default=st.session_state[CLE_LIGNES], format_func=lambda v: f"{v:g} °C")
         col1, col2 = st.columns([3, 2])

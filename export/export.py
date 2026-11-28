@@ -6,10 +6,15 @@
    (tabulations, pour Excel / Word) ou en texte aligné (mail).
  - CSV « Excel français » : séparateur « ; », virgule décimale,
    UTF-8 avec BOM ; indicateurs en tête (lignes « # ») puis les
-   8 760 heures (date, heure légale, T, seuil, DH de chaque fichier).
+   8 760 heures : id, date, heure, puis pour chaque fichier T, seuil,
+   DH et occupé (1 = occupé, 0 = absent).
  - Excel .xlsx : une feuille par contenu + hypothèses et réglage.
- Valeurs au millième dans le CSV, exactes dans l'Excel ; version,
- réglage et sources toujours inscrits, pour rester traçable.
+ Valeurs horaires en pleine précision (CSV et Excel), indicateurs
+ du CSV au millième ; version, réglage et sources toujours inscrits,
+ pour rester traçable.
+ La colonne « heure » est l'heure affichée (UTC + 2 toute l'année
+ pour un fichier en UTC) ; « occupé » suit l'heure légale de calcul
+ (UTC + 1 l'hiver), comme les DH.
 ============================================================
 """
 
@@ -27,7 +32,13 @@ from config.reglages import VERSION
 SEPARATEUR_CSV = ";"
 DECIMALE_CSV = ","
 ENCODAGE_CSV = "utf-8-sig"              # BOM : Excel lit correctement les accents
-DECIMALES_CSV = 3                       # CSV : valeurs au millième (sans zéros inutiles pour les indicateurs)
+DECIMALES_CSV_HORAIRE = None            # CSV horaire : pas d'arrondi. None → pandas écrit la représentation la plus
+                                        # courte qui redonne exactement le flottant (18,9798757918261), sans bruit
+DECIMALES_CSV_INDICATEURS = 3           # CSV, indicateurs : au millième, sans zéros inutiles (839,145 · 218)
+COLONNE_ID = "id"                       # numéro de ligne de l'export horaire (identifiant stable : tris, jointures)
+PREFIXE_T_EXTERIEURE = "T extérieure"    # fichier intérieur : colonne de sa température extérieure de référence
+PREFIXE_RELEVEMENT = "relèvement brasseurs"   # fichier intérieur avec brasseurs : relèvement du seuil (0.9.24)
+PREMIER_ID = 1
 ANNEE_COMMUNE = 2018                    # deux fichiers : dates ramenées sur une même année
 UNITES_SANS_PARENTHESE = {"nuits"}      # « Nuits ≥ 24 °C » se lit sans « (nuits) »
 COLONNE_INDICATEUR = "Indicateur"
@@ -128,23 +139,38 @@ def _date_commune(horodatage: pd.DatetimeIndex) -> pd.DatetimeIndex:
 
 def tableau_horaire(fichiers) -> pd.DataFrame:
     """
-    Une ligne par heure : date, heure légale, puis pour chaque fichier T, seuil et DH.
+    Une ligne par heure : id (1 à N), date, heure, puis pour chaque fichier T, seuil, DH et occupé (1 / 0).
+    Fichier intérieur (0.9.22) : colonne « T extérieure » après T (fichier météo de référence, correction comprise) ;
+    avec brasseurs d'air (0.9.24) : colonne « relèvement brasseurs » après le seuil (seuil = limite corrigée).
     Un fichier : sa propre date (avec l'année pour un relevé). Deux fichiers : dates ramenées
-    sur une même année et alignées (un relevé court n'occupe que ses jours).
+    sur une même année et alignées (un relevé court n'occupe que ses jours ; ses autres lignes restent vides).
+    « occupé » : une colonne par fichier, car l'occupation dépend des jours de la semaine propres à chaque
+    fichier ; c'est le masque exact passé au calcul des DH (Analyse.occupe), semaines d'absence comprises.
     """
-    blocs = []
+    blocs, colonnes_occupe = [], []
     for f in fichiers:
         a = f.analyse
         horo, garde = _date_commune(a.serie.horodatage) if len(fichiers) > 1 else (a.serie.horodatage,
                                                                                    np.ones(len(a.serie.t), bool))
-        blocs.append(pd.DataFrame({f"T {f.nom} (°C)": a.serie.t[garde], f"seuil {f.nom} (°C)": a.seuil[garde],
-                                   f"DH {f.nom} (°C.h)": a.dh_h[garde]}, index=horo))
+        col_occupe = f"occupé {f.nom}"
+        colonnes_occupe.append(col_occupe)
+        colonnes = {f"T {f.nom} (°C)": a.serie.t[garde]}
+        if a.serie.exterieur:                                  # fichier intérieur : température extérieure de référence
+            colonnes[f"{PREFIXE_T_EXTERIEURE} {f.nom} (°C)"] = a.serie.exterieur["t"][garde]
+        colonnes[f"seuil {f.nom} (°C)"] = a.seuil[garde]
+        if a.relevement is not None:                           # brasseurs d'air : relèvement compris dans le seuil
+            colonnes[f"{PREFIXE_RELEVEMENT} {f.nom} (°C)"] = a.relevement[garde]
+        colonnes.update({f"DH {f.nom} (°C.h)": a.dh_h[garde], col_occupe: a.occupe[garde].astype(int)})
+        blocs.append(pd.DataFrame(colonnes, index=horo))
     df = pd.concat(blocs, axis=1, sort=True)
+    df[colonnes_occupe] = df[colonnes_occupe].astype("Int64")      # 1 / 0, cellule vide hors d'un relevé court
     seul_annee_type = len(fichiers) == 1 and fichiers[0].analyse.serie.meta.get("periode", "").startswith("année type")
     format_date = "%d/%m" if (len(fichiers) > 1 or seul_annee_type) else "%d/%m/%Y"
     df.insert(0, "heure", df.index.hour)
     df.insert(0, "date", df.index.strftime(format_date))
-    return df.reset_index(drop=True)
+    df = df.reset_index(drop=True)
+    df.insert(0, COLONNE_ID, np.arange(PREMIER_ID, len(df) + PREMIER_ID, dtype=np.int64))   # une seule colonne
+    return df
 
 
 def tableau_indicateurs(fichiers, hyp, remplacer) -> pd.DataFrame:
@@ -170,7 +196,7 @@ def _valeur_csv(v) -> str:
     if v is None or (isinstance(v, (float, np.floating)) and np.isnan(v)):
         return ""
     if isinstance(v, (int, float, np.integer, np.floating)):
-        texte = f"{float(v):.{DECIMALES_CSV}f}".rstrip("0").rstrip(".")     # 839,145 · 218 · 150,555
+        texte = f"{float(v):.{DECIMALES_CSV_INDICATEURS}f}".rstrip("0").rstrip(".")     # 839,145 · 218 · 150,555
         return (texte if texte not in ("-0", "") else "0").replace(".", DECIMALE_CSV)
     return str(v)
 
@@ -189,8 +215,9 @@ def csv_export(fichiers, hyp, remplacer, texte_reglage, avec_indicateurs=True, a
         tete += [prefixe + l for l in lignes] if avec_horaire else []
         texte = "" if avec_horaire else "\n".join(lignes) + "\n"
     if avec_horaire:
+        format_horaire = None if DECIMALES_CSV_HORAIRE is None else f"%.{DECIMALES_CSV_HORAIRE}f"
         texte = tableau_horaire(fichiers).to_csv(sep=SEPARATEUR_CSV, decimal=DECIMALE_CSV, index=False,
-                                                 float_format=f"%.{DECIMALES_CSV}f")
+                                                 float_format=format_horaire)
     return ("\n".join(tete) + "\n" + texte).encode(ENCODAGE_CSV)
 
 
@@ -208,6 +235,12 @@ def excel_export(fichiers, hyp, remplacer, reglage, texte_reglage, avec_indicate
         for n, f in enumerate(fichiers, 1):
             infos += [(f"fichier {n}", f.nom), (f"fichier {n} · méthode DH", f.analyse.methode_effective),
                       (f"fichier {n} · source", f.source)]
+            if f.analyse.serie.exterieur:                      # fichier intérieur
+                e = f.analyse.serie.exterieur
+                infos += [(f"fichier {n} · nature", "intérieur, température " + f.analyse.serie.meta.get("temperature", "")),
+                          (f"fichier {n} · température extérieure", e["libelle"]),
+                          (f"fichier {n} · correction d'altitude (°C)", e["correction"]),
+                          (f"fichier {n} · brasseurs d'air", (f.analyse.serie.brasseurs or {}).get("texte", "aucun"))]
         pd.DataFrame(infos, columns=["clé", "valeur"]).to_excel(xl, sheet_name="reglage_et_fichiers", index=False)
     return tampon.getvalue()
 

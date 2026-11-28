@@ -81,8 +81,9 @@ def serie_annuelle(analyse, lignes, fenetre, source, seuil_tropical=20.0, seuil_
     t_max = s.horodatage[i_max]
     annoter(fig, t_max, s.t[i_max], f"<b>Tmax : {nombre(s.t[i_max])} °C</b><br>{jour_mois(t_max)} à {heure(t_max)}",
             CORAIL, ax=95, ay=-22, secondary_y=False)
-    styler(fig, f"Températures fichier · {s.libelle}",
-           f"Température fichier · DH du jour · Nuits tropicales (≥ {seuil_tropical:g} °C) et très chaudes "
+    mot = "intérieure" if s.est_interieur else "fichier"               # fichier intérieur (0.9.22)
+    styler(fig, f"Températures {'intérieures' if s.est_interieur else 'fichier'} · {s.libelle}",
+           f"Température {mot} · DH du jour · Nuits tropicales (≥ {seuil_tropical:g} °C) et très chaudes "
            f"(≥ {seuil_tres_chaud:g} °C)", HAUTEUR_PRINCIPAL, double_axe=True, source=source)
     # Axe des DH : de la couleur des barres, haut vers 300 °C.h (plus si un jour dépasse), graduations de 50 ;
     # son zéro est relevé pour laisser la bande des nuits dessous
@@ -126,7 +127,7 @@ def _zones_inoccupees(fig, x, occupe):
         if not libre and debut is not None:
             fig.add_vrect(x0=debut - pas / 2, x1=x[i - 1] + pas / 2, fillcolor=GRIS_INOCCUPE, line_width=0, layer="below")
             debut = None
-    fig.add_trace(go.Scatter(x=[None], y=[None], mode="markers", name="Absents (scénario RE2020)",
+    fig.add_trace(go.Scatter(x=[None], y=[None], mode="markers", name="Absents (scénario d'occupation)",
                              marker=dict(symbol="square", size=12, color="rgba(39,41,50,0.15)")))
 
 

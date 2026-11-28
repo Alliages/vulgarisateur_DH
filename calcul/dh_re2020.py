@@ -79,12 +79,16 @@
 ------------------------------------------------------------
  CONVENTION HORAIRE
 ------------------------------------------------------------
- L'indice h d'une série désigne l'heure [h:00 ; h+1:00[.
- La méthode raisonne en heure légale de FIN de pas de temps
- (hleg ∈ 1..24) : « 6 < hleg ≤ 22 » = intervalle légal [6h ; 22h[.
+ Hleg(h) = (h + décalage) mod 24, h = indice de la série (0 à 8759),
+ comme Hleg = IHJ + EHLO dans le moteur Th-BCE. Jour (2544) :
+ « 6 < Hleg ≤ 22 », soit Hleg de 7 à 22 (0.9.20, aligné sur les
+ sorties horaires d'un moteur Th-BCE : seuil identique heure par
+ heure ; avant : Hleg de 6 à 21, lu comme une heure de fin de pas).
+ Les scénarios d'occupation se lisent sur le même Hleg.
  Les fichiers météo RE2020 sont en UTC ; heure légale = UTC + 1
  en hiver, UTC + 2 en été. Si la série est en UTC, passer
- decalage_heure=2 pour un calcul estival (ou un tableau 8760).
+ decalage_heure=2 pour un calcul estival, ou un tableau 8760
+ (UTC + 2 du jour 80 au jour 293, UTC + 1 sinon : calcul/serie.py).
 
 ------------------------------------------------------------
  HORS TEXTE CONSULTÉ (hypothèses)
@@ -128,7 +132,7 @@ SEUIL_THETA_RM_PERIODE = 16.0         # période de confort adaptatif : θrm ≥
 JOURS_RODAGE_CYCLIQUE = 30            # option d'initialisation « cyclique »
 
 # --- Période jour (habitation) — formule (2544) -------------
-# Condition « 6 < hleg ≤ 22 » en heure de fin de pas → [6h ; 22h[
+# Condition « HEURE_DEBUT_JOUR < Hleg ≤ HEURE_FIN_JOUR » : Hleg de 7 à 22
 HEURE_DEBUT_JOUR = 6
 HEURE_FIN_JOUR = 22
 
@@ -156,7 +160,7 @@ PREMIER_JOUR_SEMAINE_RE2020 = 0       # l'année Th-BCE commence un lundi
 # --- Choix autorisés ----------------------------------------
 PERIODES_VALIDES = ("total", "jour", "nuit")
 USAGES_VALIDES = ("habitation", "autre")
-INITIALISATIONS_VALIDES = ("re2020", "cyclique")
+INITIALISATIONS_VALIDES = ("re2020", "cyclique", "premier_jour")
 
 
 # ============================================================
@@ -209,19 +213,27 @@ def moyenne_glissante_exterieure(
     θrm par jour, formule (1) :
         θrm(j) = α·θrm(j−1) + (1 − α)·θmoy_ext(j−1)
     initialisation :
-        "re2020"   → θrm = 0 le premier jour (texte Th-BCE)
-        "cyclique" → rodage sur les derniers jours de l'année
-                     (année météo considérée comme bouclée)
+        "re2020"       → θrm = 0 le premier jour (texte Th-BCE)
+        "cyclique"     → rodage sur les derniers jours de l'année
+                         (année météo considérée comme bouclée)
+        "premier_jour" → θrm = moyenne du premier jour (relevé de
+                         quelques mois : évite le départ à 0 °C, 0.9.22)
+    Jours = blocs de 24 valeurs à partir de l'indice 0 ; un dernier jour
+    incomplet est moyenné sur ses heures présentes.
     """
     if initialisation not in INITIALISATIONS_VALIDES:
         raise ValueError(f"initialisation doit valoir {INITIALISATIONS_VALIDES}")
 
-    t_moy_jour = np.asarray(t_exterieure, float).reshape(-1, HEURES_PAR_JOUR).mean(axis=1)
+    t = np.asarray(t_exterieure, float).ravel()
+    reste = (-t.size) % HEURES_PAR_JOUR
+    t_moy_jour = np.nanmean(np.r_[t, np.full(reste, np.nan)].reshape(-1, HEURES_PAR_JOUR), axis=1)
     nb_jours = t_moy_jour.size
 
     # Valeur du premier jour
     if initialisation == "re2020":
         theta = THETA_RM_INITIALE
+    elif initialisation == "premier_jour":
+        theta = t_moy_jour[0]
     else:
         rodage = t_moy_jour[-JOURS_RODAGE_CYCLIQUE:]
         theta = rodage.mean()
@@ -302,6 +314,8 @@ def calculer_dh(
     masque_calcul=None,
     t_rayonnante=None,
     delta_corr_syst=0.0,
+    theta_rm_horaire=None,
+    periode_horaire=None,
     details: bool = False,
 ):
     """
@@ -324,7 +338,7 @@ def calculer_dh(
     decalage_heure : heures à ajouter pour passer de la base de temps de la
         série à l'heure légale (0 si déjà en heure légale ; 2 pour de l'UTC
         en été). Entier ou tableau de même longueur.
-    heure_debut_jour, heure_fin_jour : jour = [début ; fin[ en heure légale.
+    heure_debut_jour, heure_fin_jour : jour = « début < Hleg ≤ fin » (2544), Hleg = (h + décalage) mod 24.
     categorie_ambiance : 1, 2 ou 3 (Δθop_inc = 2, 3, 4 °C). RE2020 : 1.
     appliquer_periode_adaptative : compter uniquement la période où θrm ≥ 16 °C.
     initialisation_theta_rm : "re2020" (θrm = 0 au 1er jour) ou "cyclique".
@@ -332,6 +346,12 @@ def calculer_dh(
     t_rayonnante : température radiante moyenne, °C (active θop = 0,5·(θair + θrad)).
     delta_corr_syst : relèvement du seuil en °C (brasseurs d'air…),
         scalaire ou tableau de même longueur. Voir delta_top_brasseur().
+    theta_rm_horaire : θrm déjà calculé, une valeur par heure de `temperatures`
+        (fichier intérieur dont la température extérieure de référence est un
+        autre fichier, 0.9.22). Remplace t_exterieure ; la série peut alors
+        avoir n'importe quelle longueur.
+    periode_horaire : avec theta_rm_horaire, période de confort adaptatif
+        heure par heure (booléens) ; None = toutes les heures.
     details : False → retourne le DH (float) ; True → dictionnaire complet.
 
     Retour
@@ -341,9 +361,10 @@ def calculer_dh(
     t_operative, heures_retenues, theta_rm, periode_adaptative.
     """
     # ---------- Vérification des paramètres ----------
-    t_int = _verifier_serie("temperatures", temperatures)
+    n_libre = None if theta_rm_horaire is None else np.asarray(theta_rm_horaire).size
+    t_int = _verifier_serie("temperatures", temperatures, n_libre)
     nb_heures = t_int.size
-    nb_jours = nb_heures // HEURES_PAR_JOUR
+    nb_jours = -(-nb_heures // HEURES_PAR_JOUR)
 
     if periode not in PERIODES_VALIDES:
         raise ValueError(f"periode doit valoir {PERIODES_VALIDES}")
@@ -353,7 +374,7 @@ def calculer_dh(
         raise ValueError("categorie_ambiance doit valoir 1, 2 ou 3")
     if seuil_bas > seuil_haut:
         raise ValueError("seuil_bas doit être ≤ seuil_haut.")
-    mode_adaptatif = t_exterieure is not None
+    mode_adaptatif = t_exterieure is not None or theta_rm_horaire is not None
 
     # ---------- 1. Température opérative (371) ----------
     if t_rayonnante is not None:
@@ -364,15 +385,28 @@ def calculer_dh(
 
     # ---------- 2. Jour / nuit en heure légale (2544) ----------
     heure_legale = (np.arange(nb_heures) + np.asarray(decalage_heure)) % HEURES_PAR_JOUR
-    est_jour = (heure_legale >= heure_debut_jour) & (heure_legale < heure_fin_jour)
+    est_jour = (heure_legale > heure_debut_jour) & (heure_legale <= heure_fin_jour)     # 6 < Hleg ≤ 22
     est_nuit = ~est_jour
 
     # ---------- 3. Seuil horaire (2543)-(2545) ----------
     theta_rm = None
     adapt_jour = np.ones(nb_jours, dtype=bool)
+    adapt_heure = None                                      # période adaptative heure par heure (θrm horaire)
     if not mode_adaptatif:
         # Seuils fixes (logique du vulgarisateur Excel)
         seuil_adapte = np.full(nb_heures, seuil_haut)
+    elif theta_rm_horaire is not None:
+        # θrm fourni heure par heure (température extérieure d'un autre fichier, déjà alignée)
+        theta_rm = _verifier_serie("theta_rm_horaire", theta_rm_horaire, nb_heures)
+        delta = DELTA_CATEGORIE[categorie_ambiance]
+        droite = (limite_haute_confort(theta_rm, delta) if limite_haute_confort is not None
+                  else PENTE_CONFORT * theta_rm + ORDONNEE_CONFORT + delta)
+        seuil_adapte = np.minimum(seuil_haut, np.maximum(seuil_bas, droite))
+        adapt_heure = np.ones(nb_heures, dtype=bool)
+        if appliquer_periode_adaptative and periode_horaire is not None:
+            adapt_heure = np.asarray(periode_horaire, dtype=bool).ravel()
+            if adapt_heure.size != nb_heures:
+                raise ValueError("periode_horaire : longueur différente de temperatures.")
     else:
         t_ext = _verifier_serie("t_exterieure", t_exterieure, nb_heures)
         theta_rm = moyenne_glissante_exterieure(t_ext, initialisation=initialisation_theta_rm)
@@ -410,7 +444,7 @@ def calculer_dh(
         if occupe.size != nb_heures:
             raise ValueError("occupation : longueur différente de temperatures.")
 
-    retenue = occupe & np.repeat(adapt_jour, HEURES_PAR_JOUR)
+    retenue = occupe & (adapt_heure if adapt_heure is not None else np.repeat(adapt_jour, HEURES_PAR_JOUR)[:nb_heures])
     if masque_calcul is not None:
         masque = np.asarray(masque_calcul, dtype=bool).ravel()
         if masque.size != nb_heures:
@@ -440,6 +474,6 @@ def calculer_dh(
         "seuil_horaire": seuil,                            # 8760 valeurs
         "t_operative": t_op,                               # 8760 valeurs
         "heures_retenues": retenue,                        # masque booléen
-        "theta_rm": theta_rm,                              # θrm par jour
-        "periode_adaptative": adapt_jour,                  # Isconf_adapt par jour
+        "theta_rm": theta_rm,                              # θrm par jour (par heure si theta_rm_horaire)
+        "periode_adaptative": adapt_jour if adapt_heure is None else adapt_heure,   # Isconf_adapt par jour (ou heure)
     }

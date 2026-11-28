@@ -4,7 +4,7 @@ import pandas as pd
 import streamlit as st
 
 from calcul import generateur
-from calcul.analyse import journees_de_la_periode_chaude, occupation_affichee
+from calcul.analyse import journees_de_la_periode_chaude, occupation_periode
 from calcul.format_fr import date_longue, periode_longue
 from calcul.hypotheses import valeur
 from calcul.serie import serie_depuis_generateur
@@ -111,7 +111,7 @@ def afficher(analyse_a, reglage, hyp, analyser_serie, calculer):
     periode = periode_longue(x[0], x[-1].normalize()) if nb > 1 else date_longue(x[0])
     titre = f"{mode} créée · {periode} · {analyse_c.dh_h.sum():.0f} °C.h"
     afficher_graphique(ga.courbe_dh(t, analyse_c.seuil, analyse_c.dh_h, x, titre, SOUS_TITRE,
-                                    "semaine" if nb > 1 else "jour", occupation_affichee(x, reglage["occupation"])))
+                                    "semaine" if nb > 1 else "jour", occupation_periode(analyse_c, x[0], len(x))))
     if analyse_c.message_methode:
         st.caption(f"⚠ {analyse_c.message_methode}")
     st.button("+ Comparer comme fichier C", type="primary", on_click=_comparer_fichier_c, args=(serie_c,),

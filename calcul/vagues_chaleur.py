@@ -130,8 +130,13 @@ def detecter_vagues(tm: pd.Series, spic: float, sdeb: float, sint: float,
 
 
 def vagues_du_fichier(a, hyp, seuils=None):
-    """(vagues, seuils de la station) d'une analyse, ou (None, None) si la station n'a pas de seuils."""
-    s = seuils_du_fichier(a.serie.meta, seuils)
+    """
+    (vagues, seuils de la station) d'une analyse, ou (None, None) si la station n'a pas de seuils.
+    Fichier intérieur (0.9.22) : vagues détectées sur la température intérieure, avec les seuils de la station
+    de son fichier extérieur de référence.
+    """
+    meta = a.serie.exterieur["meta"] if getattr(a.serie, "exterieur", None) else a.serie.meta
+    s = seuils_du_fichier(meta, seuils)
     if s is None:
         return None, None
     vagues = detecter_vagues(tm_journaliere(a.jours), s["spic"], s["sdeb"], s["sint"],

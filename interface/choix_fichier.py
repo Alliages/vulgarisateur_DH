@@ -27,6 +27,7 @@ from typing import Callable
 import pandas as pd
 import streamlit as st
 
+from calcul.brasseurs import MODE_AUCUN, MODE_LIMITE, MODE_SAISIS, NIVEAU_FICHE, NIVEAU_SIMPLIFIE
 from calcul.format_fr import nombre
 from config.charte import COULEUR_FICHIER_1, COULEUR_FICHIER_2
 from config.reglages import FAMILLE_IMPORTES, FAMILLES, FICHIER_DEFAUT, ONGLET_ANALYSER, ONGLET_COMPARER
@@ -52,6 +53,22 @@ SCENARIO_REFERENCE = "Th-D canicule"     # teinte de chaque zone = DH de ce fich
 UNITE_FAMILLE = {"Observations": "station"}   # mot employé dans la liste (« fichier » par défaut)
 SEGMENT_IMPORTER = "+ Importer"
 BASES_HORAIRES = ["légale", "UTC"]
+# --- Import d'un fichier intérieur (0.9.22) ---
+NATURES = {"Météo (température extérieure)": "météo", "Intérieur (température d'un logement)": "intérieur"}
+TYPES_TEMPERATURE = {"Opérative": "opérative", "Air": "air"}
+FAMILLES_EXTERIEUR = ("RE2020", "TRACC", "Observations")     # températures extérieures de référence proposées
+PAS_CORRECTION = 0.1                                          # °C
+# --- Brasseurs d'air d'un fichier intérieur (0.9.24, calcul/brasseurs.py) ---
+MODES_BRASSEURS = {"Aucun": MODE_AUCUN, "À saisir": MODE_SAISIS, "Limite corrigée du fichier": MODE_LIMITE}
+NIVEAUX_BRASSEURS = {"Simplifié": NIVEAU_SIMPLIFIE, "Fiche 8.32": NIVEAU_FICHE}
+PIECES_BRASSEES = {"Séjour le jour + chambres la nuit": ("jour", "nuit"), "Séjour, le jour": ("jour",),
+                   "Chambres, la nuit": ("nuit",), "Mêmes brasseurs jour et nuit": ("jour_et_nuit",)}
+TITRES_USAGE = {"jour": "Brasseurs de jour (séjour)", "nuit": "Brasseurs de nuit (chambres)",
+                "jour_et_nuit": "Brasseurs jour et nuit"}
+CARACTERES_DEBIT = {"Déclaré (× 0,8)": "declaree", "Justifié (× 0,9)": "justifiee", "Certifié (× 1)": "certifiee"}
+DEFAUT_SIMPLIFIE = {"jour": (0.85, 33), "nuit": (1.03, 100), "jour_et_nuit": (0.85, 50)}   # v max (m/s), part (%)
+DEFAUT_FICHE = {"jour": (1, 6000.0, 15.0), "nuit": (1, 6000.0, 15.0), "jour_et_nuit": (2, 6000.0, 30.0)}
+DEFAUT_LOGEMENT = (60.0, 150.0)                               # surface (m²), volume (m³)
 COULEUR_ROLE = {"analyser": COULEUR_FICHIER_1, "comparer": COULEUR_FICHIER_2}
 TEXTE_RECHERCHE = "Rechercher une zone, une station, un type de fichier… (ex. « Agen », « canicule », « aéroport »)"
 DESCRIPTION_IMPORTE = "fichier importé pendant la session"
@@ -71,11 +88,33 @@ class Sources:
     catalogue: pd.DataFrame                          # config/catalogue_fichiers.csv
     charger: Callable[[str], object]                 # clé → SerieMeteo
     resume: Callable[[str], dict]                    # clé → {"dh", "nuits_20", "tmax"} (réglage RE2020)
-    importer: Callable[[bytes, str, str], object]    # (contenu, nom, base horaire) → SerieMeteo
+    importer: Callable[..., object]                  # (contenu, nom, base horaire, **intérieur) → SerieMeteo
 
 
 def importes() -> dict:
     return st.session_state.setdefault(CLE_IMPORTES, {})
+
+
+def ajouter_importe(s) -> str:
+    """Range une série importée (deux imports du même nom : le second devient « (2) ») ; renvoie sa clé."""
+    nom, n = s.libelle, 2
+    while nom in importes():
+        nom, n = f"{s.libelle} ({n})", n + 1
+    s.libelle = nom
+    importes()[nom] = s
+    return PREFIXE_IMPORTE + nom
+
+
+def remplacer_importe(ancienne_cle: str, s) -> str:
+    """Remplace un fichier importé par sa nouvelle lecture (réglages modifiés, 0.9.25) ; le fichier en cours, le
+    second fichier et les récents qui le désignaient suivent. Renvoie la nouvelle clé."""
+    importes().pop(ancienne_cle[len(PREFIXE_IMPORTE):], None)
+    cle = ajouter_importe(s)
+    for c in (CLE_COURANT, CLE_SECOND):
+        if st.session_state.get(c) == ancienne_cle:
+            st.session_state[c] = cle
+    st.session_state[CLE_RECENTS] = [cle if r == ancienne_cle else r for r in st.session_state.get(CLE_RECENTS, [])]
+    return cle
 
 
 def cles_disponibles(src: Sources) -> list:
@@ -200,8 +239,8 @@ def _choisir_fichier(cle: str):
     st.session_state[D_FICHIER] = cle
 
 
-def _valider(action: str, cle: str):
-    """Bouton final : « analyser » (fichier de l'onglet 1) ou « comparer » (second fichier)."""
+def choisir(action: str, cle: str):
+    """« analyser » : cle devient le fichier en cours (onglet Analyser) ; « comparer » : le second fichier."""
     if action == "analyser":
         ancien = st.session_state.get(CLE_COURANT)
         if ancien and ancien != cle:
@@ -212,6 +251,11 @@ def _valider(action: str, cle: str):
     else:
         st.session_state[CLE_SECOND] = cle
         st.session_state["onglet"] = ONGLET_COMPARER
+
+
+def _valider(action: str, cle: str):
+    """Bouton final de la fenêtre : « analyser » (fichier de l'onglet 1) ou « comparer » (second fichier)."""
+    choisir(action, cle)
     st.session_state[D_FERMER] = True                      # fermeture au passage suivant (st.rerun)
 
 
@@ -276,10 +320,13 @@ def _importer(src: Sources):
                 "d'autres.")
         return
     fichier = st.file_uploader("Fichier", type=["csv", "txt"], label_visibility="collapsed", key="dlg_fichier_import")
+    nature = NATURES[st.segmented_control("Nature du fichier", list(NATURES), default=list(NATURES)[0], required=True,
+                                          key="dlg_nature_import")]
     base = st.radio("Base horaire du fichier", BASES_HORAIRES, horizontal=True, key="dlg_base_import")
+    options = _options_interieur(src) if nature == "intérieur" else {}
     if fichier is not None and st.button("Charger ce fichier", type="primary", key="dlg_charger"):
         try:
-            s = src.importer(fichier.getvalue(), fichier.name, base)
+            s = src.importer(fichier.getvalue(), fichier.name, base, nature=nature, **options)
         except ValueError as e:                            # format reconnu mais incorrect : message en français
             st.error(str(e))
             return
@@ -288,13 +335,90 @@ def _importer(src: Sources):
             st.error("Ce fichier n'a pas pu être lu. Formats acceptés : heure;T (une année), date;heure;T ou "
                      "horodatage;T, séparateur « ; » ou « , ».")
             return
-        nom, n = s.libelle, 2
-        while nom in importes():                           # deux imports du même nom : le second devient « (2) »
-            nom, n = f"{s.libelle} ({n})", n + 1
-        s.libelle = nom
-        importes()[nom] = s
-        st.session_state[D_APRES_IMPORT] = PREFIXE_IMPORTE + nom
+        st.session_state[D_APRES_IMPORT] = ajouter_importe(s)
         st.rerun(scope="fragment")
+
+
+def _options_interieur(src: Sources) -> dict:
+    """Fichier intérieur : type de température, température extérieure de référence (catalogue) et correction."""
+    with st.container(border=True):
+        st.caption("Le seuil de DH RE2020 (entre 26 et 28 °C le jour) se calcule sur une température EXTÉRIEURE : "
+                   "choisir le fichier météo qui correspond au logement.")
+        type_t = TYPES_TEMPERATURE[st.segmented_control(
+            "Température du fichier", list(TYPES_TEMPERATURE), default=list(TYPES_TEMPERATURE)[0], required=True,
+            key="dlg_type_temperature", help="Air : une colonne dont le nom contient « rad » (ex. Trad) donne la "
+            "température radiante ; l'outil calcule alors l'opérative = moyenne de l'air et de la radiante.")]
+        cat = src.catalogue[src.catalogue["famille"].isin(FAMILLES_EXTERIEUR)]
+        noms = dict(zip(cat["id"], cat["famille"] + " · " + cat["zone"] + " · " + cat["libelle"]))
+        ids = list(noms)
+        exterieur = st.selectbox("Température extérieure de référence", ids, format_func=noms.get,
+                                 index=ids.index(FICHIER_DEFAUT) if FICHIER_DEFAUT in ids else 0,
+                                 key="dlg_exterieur_import")
+        correction = st.number_input("Correction d'altitude de la température extérieure (°C)", value=0.0,
+                                     step=PAS_CORRECTION, format="%.1f", key="dlg_correction_import",
+                                     help="Ajoutée à chaque heure du fichier extérieur (ex. −0,5 °C).")
+        brasseurs = _options_brasseurs()
+    return dict(type_temperature=type_t, exterieur=exterieur, correction=correction, brasseurs=brasseurs)
+
+
+def _options_brasseurs() -> dict:
+    """Brasseurs d'air du logement (0.9.24) : aucun, saisis (simplifié ou fiche 8.32), ou limite corrigée du fichier."""
+    mode = MODES_BRASSEURS[st.segmented_control(
+        "Brasseurs d'air", list(MODES_BRASSEURS), default=list(MODES_BRASSEURS)[0], required=True,
+        key="dlg_brasseurs", help="Les brasseurs relèvent la limite de confort quand ils tournent (formule 2547) : "
+        "le DH baisse. Gestion manuelle conventionnelle de la RE2020 : marche à 27 °C, arrêt sous 25 °C, vitesse "
+        "maximale à 31 °C (température opérative de l'heure précédente) ; la nuit, vitesse intermédiaire.")]
+    if mode == MODE_AUCUN:
+        return {"mode": mode}
+    if mode == MODE_LIMITE:
+        st.caption("Le fichier doit avoir une colonne dont le nom contient « corr » (ex. `heure;Top;Tlim_corr`) : "
+                   "la limite de confort corrigée d'un moteur RE2020. Le DH se calcule sur cette limite.")
+        return {"mode": mode}
+    st.caption("Pour un gain exact, ajouter au fichier les colonnes d'air et de radiante (ex. `heure;Top;Tair;Trad`) ; "
+               "sinon la radiante est supposée égale à l'air.")
+    col_niveau, col_pieces = st.columns(2)
+    niveau = NIVEAUX_BRASSEURS[col_niveau.segmented_control(
+        "Saisie", list(NIVEAUX_BRASSEURS), default=list(NIVEAUX_BRASSEURS)[0], required=True,
+        key="dlg_brasseurs_niveau", help="Simplifié : vitesse d'air et part brassée. Fiche 8.32 : les données de "
+        "l'étude RE2020 (nombre, débit, surface desservie, surface et volume du logement).")]
+    usages = PIECES_BRASSEES[col_pieces.selectbox("Pièces brassées", list(PIECES_BRASSEES),
+                                                  key="dlg_brasseurs_pieces")]
+    saisie = {"mode": mode, "niveau": niveau, "types": []}
+    if niveau == NIVEAU_FICHE:
+        c1, c2 = st.columns(2)
+        saisie["surface_m2"] = c1.number_input("Surface du logement (m²)", min_value=1.0, value=DEFAUT_LOGEMENT[0],
+                                               step=1.0, key="dlg_brasseurs_surface")
+        saisie["volume_m3"] = c2.number_input("Volume du logement (m³)", min_value=1.0, value=DEFAUT_LOGEMENT[1],
+                                              step=1.0, key="dlg_brasseurs_volume")
+    for usage in usages:
+        st.markdown(f"**{TITRES_USAGE[usage]}**")
+        if niveau == NIVEAU_SIMPLIFIE:
+            v, part = DEFAUT_SIMPLIFIE[usage]
+            c1, c2 = st.columns(2)
+            vitesse = c1.number_input("Vitesse d'air maximale (m/s)", min_value=0.05, value=v, step=0.05,
+                                      format="%.2f", key=f"dlg_brasseurs_v_{usage}",
+                                      help="Vitesse moyenne dans la zone brassée, au débit maximal. Vitesse "
+                                      "intermédiaire = 0,6 × maximale ; sans effet en dessous de 0,2 m/s.")
+            part = c2.number_input("Part brassée de la surface occupée (%)", min_value=1, max_value=100, value=part,
+                                   step=1, key=f"dlg_brasseurs_part_{usage}",
+                                   help="Surface brassée / surface occupée pour cet usage (séjour le jour : 54 % "
+                                   "du logement ; chambres la nuit : 36 %). Le relèvement est pondéré par cette part.")
+            saisie["types"].append({"usage": usage, "vitesse_max": vitesse, "part_brassee": part / 100})
+        else:
+            n, debit, surface = DEFAUT_FICHE[usage]
+            c1, c2, c3, c4 = st.columns(4)
+            saisie["types"].append({
+                "usage": usage,
+                "nombre": c1.number_input("Nombre", min_value=1, value=n, step=1, key=f"dlg_brasseurs_n_{usage}"),
+                "debit_max_m3h": c2.number_input("Débit max. (m³/h)", min_value=1.0, value=debit, step=100.0,
+                                                 key=f"dlg_brasseurs_q_{usage}", help="Débit d'un brasseur."),
+                "caractere_debit": CARACTERES_DEBIT[c3.selectbox("Débit", list(CARACTERES_DEBIT),
+                                                                 key=f"dlg_brasseurs_c_{usage}")],
+                "surface_desservie_m2": c4.number_input("Surface desservie (m²)", min_value=1.0, value=surface,
+                                                        step=1.0, key=f"dlg_brasseurs_s_{usage}",
+                                                        help="Surface des pièces équipées ; 15 m² au plus par "
+                                                        "brasseur sont pris en compte.")})
+    return saisie
 
 
 def _libelle_famille(f: str, src: Sources) -> str:

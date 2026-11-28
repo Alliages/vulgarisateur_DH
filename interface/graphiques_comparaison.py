@@ -120,8 +120,11 @@ def _echelle_bandes(profils, bas, haut):
 
 
 @en_cache
-def journees_superposees(a, b, nom_a, nom_b, jour_a, jour_b, bas, haut, source):
-    """Journée la plus chaude de chaque fichier, heure par heure, sur fonds bleu (< bas) et orangé (> haut)."""
+def journees_superposees(a, b, nom_a, nom_b, jour_a, jour_b, bas, haut, source, meme=False):
+    """
+    Journée la plus chaude de chaque fichier, heure par heure, sur fonds bleu (< bas) et orangé (> haut).
+    meme : réglage « Afficher la même journée » — jour_b est le jour de jour_a dans le second fichier.
+    """
     fig = go.Figure()
     h = np.arange(24)
     profils = _profils(a, b, jour_a, jour_b, 24)
@@ -136,9 +139,12 @@ def journees_superposees(a, b, nom_a, nom_b, jour_a, jour_b, bas, haut, source):
     fig.add_annotation(x=11.5, y=0.97, yref="paper", yanchor="top", showarrow=False,
                        font=dict(size=14, color=TEXTE_ECART), bgcolor="rgba(255,255,255,0.85)",
                        text=f"<b>{ecart_texte(float((profils[1] - profils[0]).mean()))}</b>")
-    styler(fig, "Journée la plus chaude de chaque fichier, heure par heure",
-           f"Fond orangé : au-dessus de {haut:g} °C · fond bleu : en dessous de {bas:g} °C", HAUTEUR_SECONDAIRE,
-           source=source, axe_dates=False)
+    titre = (f"Journée la plus chaude de « {nom_a} », heure par heure, dans les deux fichiers" if meme
+             else "Journée la plus chaude de chaque fichier, heure par heure")
+    sous_titre = f"Fond orangé : au-dessus de {haut:g} °C · fond bleu : en dessous de {bas:g} °C"
+    if meme:
+        sous_titre = f"Même jour pour les deux fichiers ({jour_mois(jour_a)}) · {sous_titre[0].lower()}{sous_titre[1:]}"
+    styler(fig, titre, sous_titre, HAUTEUR_SECONDAIRE, source=source, axe_dates=False)
     bandes_confort(fig, bas, haut, y_min, y_max)
     fig.update_xaxes(tickvals=list(range(0, 24, 3)), ticktext=[f"{k} h" for k in range(0, 24, 3)],
                      range=[-0.5, 23.5])
@@ -146,8 +152,12 @@ def journees_superposees(a, b, nom_a, nom_b, jour_a, jour_b, bas, haut, source):
 
 
 @en_cache
-def semaines_superposees(a, b, nom_a, nom_b, debut_a, debut_b, nb_jours, bas, haut, source):
-    """Semaine la plus chaude de chaque fichier, heure par heure (jour 1 → jour 7), mêmes fonds que la journée."""
+def semaines_superposees(a, b, nom_a, nom_b, debut_a, debut_b, nb_jours, bas, haut, source, meme=False):
+    """
+    Semaine la plus chaude de chaque fichier, heure par heure (jour 1 → jour 7), mêmes fonds que la journée.
+    meme : réglage « Afficher la même semaine » — debut_b est le premier jour de la semaine de debut_a dans le
+    second fichier.
+    """
     fig = go.Figure()
     n = 24 * nb_jours
     h = np.arange(n)
@@ -165,9 +175,14 @@ def semaines_superposees(a, b, nom_a, nom_b, debut_a, debut_b, nb_jours, bas, ha
     fig.add_annotation(x=n / 2, y=0.97, yref="paper", yanchor="top", showarrow=False,
                        font=dict(size=14, color=TEXTE_ECART), bgcolor="rgba(255,255,255,0.85)",
                        text=f"<b>{ecart_texte(float((profils[1] - profils[0]).mean()))}</b>")
-    styler(fig, "Semaine la plus chaude de chaque fichier, heure par heure",
-           f"Chaque fichier avec sa propre semaine la plus chaude · fond orangé : au-dessus de {haut:g} °C · "
-           f"fond bleu : en dessous de {bas:g} °C", HAUTEUR_SECONDAIRE, source=source, axe_dates=False)
+    if meme:
+        fin_a = debut_a + pd.Timedelta(days=nb_jours - 1)
+        titre = f"Semaine la plus chaude de « {nom_a} », heure par heure, dans les deux fichiers"
+        quoi = f"Mêmes dates pour les deux fichiers ({jour_mois(debut_a)} → {jour_mois(fin_a)})"
+    else:
+        titre, quoi = "Semaine la plus chaude de chaque fichier, heure par heure",             "Chaque fichier avec sa propre semaine la plus chaude"
+    styler(fig, titre, f"{quoi} · fond orangé : au-dessus de {haut:g} °C · fond bleu : en dessous de {bas:g} °C",
+           HAUTEUR_SECONDAIRE, source=source, axe_dates=False)
     bandes_confort(fig, bas, haut, y_min, y_max)
     fig.update_xaxes(tickvals=[24 * k + 12 for k in range(nb_jours)],
                      ticktext=[f"jour {k + 1}" for k in range(nb_jours)], range=[-0.5, n - 0.5])

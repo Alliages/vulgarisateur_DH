@@ -62,9 +62,9 @@ PARAMETRES = [
      "Annexe III, formule (1) : « θrm(j) = 0 »"),
     ("SEUIL_RM",    16.0, "°C",   "θrm minimale de la période de confort adaptatif",
      "Annexe III, fiche climat, formule (2)"),
-    ("H_DEBUT",     6,    "h",    "Début du jour (heure légale, incluse)",
-     "Annexe III, (2544) : 6 < hleg ≤ 22 en heure de fin de pas"),
-    ("H_FIN",       22,   "h",    "Fin du jour (heure légale, exclue)",
+    ("H_DEBUT",     6,    "h",    "Début du jour (heure légale, exclue)",
+     "Annexe III, (2544) : 6 < Hleg ≤ 22, Hleg = indice + décalage (comme le moteur Th-BCE)"),
+    ("H_FIN",       22,   "h",    "Fin du jour (heure légale, incluse)",
      "Annexe III, (2544)"),
     ("DECALAGE",    2,    "h",    "Heure légale = heure du fichier (UTC) + décalage (été = 2)",
      "Annexe III, fiche climat : Hleg = IHJ + EHLO"),
@@ -231,7 +231,7 @@ def main():
             f"=INT(A{r}/24)",                                                       # E
             f"=MOD(A{r}+DECALAGE,24)",                                              # F
             f"=MOD(INT((A{r}+DECALAGE)/24),7)+1",                                   # G
-            f"=IF(AND(F{r}>=H_DEBUT,F{r}<H_FIN),1,0)",                              # H
+            f"=IF(AND(F{r}>H_DEBUT,F{r}<=H_FIN),1,0)",                              # H
             f"=IF(OCCUPATION=0,1,IF(AND(INT((A{r}+DECALAGE)/24)+1>=INOCC_DEBUT,"
             f"INT((A{r}+DECALAGE)/24)+1<=INOCC_FIN),0,IF(G{r}>=6,1,IF(AND(F{r}>=ABS_DEBUT,"
             f"F{r}<IF(G{r}=3,ABS_FIN_MER,ABS_FIN)),0,1))))",                       # I
@@ -403,7 +403,7 @@ def main():
          "opérative d'un bâtiment.", F_NORMAL),
         ("", F_NORMAL),
         ("DH basic", F_GRAS),
-        ("DH(h) = MAX(0 ; T(h) − seuil(h)), seuil = SEUIL_HAUT (28 °C) le jour [H_DEBUT ; H_FIN[ en heure légale, "
+        ("DH(h) = MAX(0 ; T(h) − seuil(h)), seuil = SEUIL_HAUT (28 °C) le jour (H_DEBUT < heure légale ≤ H_FIN), "
          "SEUIL_BAS (26 °C) la nuit. Toutes les heures de l'année, sans occupation ni période adaptative.", F_NORMAL),
         ("", F_NORMAL),
         ("DH réel (méthode Th-BCE 2020, annexe III de l'arrêté du 4 août 2021)", F_GRAS),

@@ -9,7 +9,8 @@ import html
 import pandas as pd
 import streamlit as st
 
-from calcul.analyse import jour_le_plus_chaud, semaine_la_plus_chaude
+from calcul.analyse import jour_le_plus_chaud, memes_dates, semaine_la_plus_chaude
+from calcul.format_fr import jour_mois
 from calcul.hypotheses import remplacer_reperes, valeur
 from calcul.indicateurs import REGISTRE
 from config.charte import COULEUR_FICHIER_1, COULEUR_FICHIER_2, GRIS
@@ -94,15 +95,30 @@ def afficher(analyse_a, res_a, serie_b, analyser_b, reglage, hyp, ouvrir_choix_s
     # 2. Les nuits chaudes, nuit par nuit (dont la plus longue suite de nuits tropicales)
     afficher_graphique(gc.nuits_comparees(analyse_a, analyse_b, nom_a, nom_b, fenetre, bas,
                                           valeur(hyp, "seuil_nuit_tres_chaude"), sources))
-    # 3. Journées les plus chaudes, 4. semaines les plus chaudes (chacune selon le critère des réglages)
-    ja, jb = jour_le_plus_chaud(analyse_a, reglage["critere_journee"]), jour_le_plus_chaud(analyse_b, reglage["critere_journee"])
+    # 3. Journées les plus chaudes, 4. semaines les plus chaudes (chacune selon le critère des réglages).
+    # Réglage « même journée / même semaine » : le second fichier est montré aux dates trouvées dans le premier.
+    meme_j, meme_s = bool(reglage.get("meme_journee")), bool(reglage.get("meme_semaine"))
+    ja = jour_le_plus_chaud(analyse_a, reglage["critere_journee"])
+    if meme_j:
+        jb = None if ja is None else memes_dates(analyse_b, ja)
+    else:
+        jb = jour_le_plus_chaud(analyse_b, reglage["critere_journee"])
     if ja is not None and jb is not None:
-        afficher_graphique(gc.journees_superposees(analyse_a, analyse_b, nom_a, nom_b, ja, jb, bas, haut, sources))
+        afficher_graphique(gc.journees_superposees(analyse_a, analyse_b, nom_a, nom_b, ja, jb, bas, haut, sources,
+                                                   meme_j))
+    elif meme_j and ja is not None:
+        st.caption(f"Même journée : « {nom_b} » n'a pas le {jour_mois(ja)} complet.")
     n = int(valeur(hyp, "semaine_jours"))
     sa = semaine_la_plus_chaude(analyse_a, reglage["critere_semaine"], n)
-    sb = semaine_la_plus_chaude(analyse_b, reglage["critere_semaine"], n)
+    if meme_s:
+        sb = None if sa is None else memes_dates(analyse_b, sa, n)
+    else:
+        sb = semaine_la_plus_chaude(analyse_b, reglage["critere_semaine"], n)
     if sa is not None and sb is not None:
-        afficher_graphique(gc.semaines_superposees(analyse_a, analyse_b, nom_a, nom_b, sa, sb, n, bas, haut, sources))
+        afficher_graphique(gc.semaines_superposees(analyse_a, analyse_b, nom_a, nom_b, sa, sb, n, bas, haut, sources,
+                                                   meme_s))
+    elif meme_s and sa is not None:
+        st.caption(f"Même semaine : « {nom_b} » n'a pas les {n} jours complets à partir du {jour_mois(sa)}.")
     else:
         st.caption(f"Semaine la plus chaude : il faut au moins {n} jours complets dans chaque fichier.")
     # 5. Cumul des DH (repères RE2020 lus dans les hypothèses)

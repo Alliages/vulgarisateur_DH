@@ -20,6 +20,8 @@ import numpy as np
 # légale ; semaine inoccupée de décembre)
 from calcul.dh_re2020 import ABSENCES_LOGEMENT_RE2020 as ABSENCES_LOGEMENT
 from calcul.dh_re2020 import semaine_inoccupee
+from calcul.occupation import libelle as libelle_scenario
+from calcul.occupation import masque_personnalise
 
 # ============================================================
 # PARAMÈTRES
@@ -87,18 +89,35 @@ def remplacer_reperes(texte: str, hyp: dict) -> str:
 # ============================================================
 
 def masque_jour(heure_legale, hyp) -> np.ndarray:
-    """Jour = [jour_debut ; jour_fin[ en heure légale (RE2020 : 6h-22h)."""
-    return (heure_legale >= valeur(hyp, "jour_debut")) & (heure_legale < valeur(hyp, "jour_fin"))
+    """Jour = « jour_debut < Hleg ≤ jour_fin » (2544), comme calculer_dh (RE2020 : Hleg de 7 à 22)."""
+    return (heure_legale > valeur(hyp, "jour_debut")) & (heure_legale <= valeur(hyp, "jour_fin"))
 
 
-def masque_occupation(heure_legale, jour_semaine, jour_annee=None) -> np.ndarray:
+def masque_occupation(heure_legale, jour_semaine, jour_annee=None, scenario=None) -> np.ndarray:
     """
-    True = occupé. Scénario conventionnel du logement (ABSENCES_LOGEMENT).
+    True = occupé. Par défaut, scénario conventionnel du logement (ABSENCES_LOGEMENT).
     jour_annee (1 = 1er janvier) : s'il est fourni, la semaine inoccupée de décembre est retirée.
+    scenario : scénario personnalisé (calcul/occupation.py : grille 7 × 24 + semaines d'absence) ; il remplace
+    alors le logement conventionnel et jour_annee est obligatoire.
     """
+    if scenario is not None:
+        return masque_personnalise(heure_legale, jour_semaine, jour_annee, scenario)
     occupe = np.ones(len(heure_legale), dtype=bool)
     for jour, (debut, fin) in ABSENCES_LOGEMENT.items():
         occupe &= ~((jour_semaine == jour) & (heure_legale >= debut) & (heure_legale < fin))
     if jour_annee is not None:
         occupe &= ~semaine_inoccupee(jour_annee)
     return occupe
+
+
+def regle_heure_hiver(hyp) -> tuple:
+    """(décalage d'hiver, premier jour d'été, dernier jour d'été) de l'année type en UTC (0.9.20, calcul/serie.py)."""
+    return (int(valeur(hyp, "decalage_heure_hiver")), int(valeur(hyp, "jour_debut_heure_ete")),
+            int(valeur(hyp, "jour_fin_heure_ete")))
+
+
+def libelle_occupation(reglage: dict) -> str:
+    """Occupation retenue, en clair : bandeau des hypothèses, export, carte DH."""
+    if not reglage["occupation"]:
+        return "24h/24, sans occupation"
+    return f"occupation {libelle_scenario(reglage.get('occupation_perso'))}"   # « occupation bureaux RE2020 »…

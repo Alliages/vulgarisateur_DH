@@ -10,7 +10,7 @@
 """
 
 # --- Version (dernier chiffre pair = gros changement, impair = correction) ---
-VERSION = "0.9.19"
+VERSION = "0.9.27"
 STATUT_VERSION = "version de test"
 
 # --- Auteur et liens (pied de page, README) ---
@@ -21,9 +21,12 @@ LIEN_EN_LIGNE = "https://vulgarisateurdh.streamlit.app/"
 # --- Réglage par défaut (= RE2020) ---------------------------------------
 REGLAGE_RE2020 = {
     "methode": "RE2020",              # "RE2020" ou "basic"
-    "occupation": True,               # DH en occupation (logement)
+    "occupation": True,               # DH en occupation
+    "occupation_perso": None,         # None = logement conventionnel ; sinon scénario de calcul/occupation.py
     "critere_journee": "moyenne",     # "moyenne" ou "max"
     "critere_semaine": "moyenne",     # "moyenne", "moyenne_max" ou "pointe_max"
+    "meme_journee": False,            # onglet Comparer : second fichier montré le jour le + chaud du premier
+    "meme_semaine": False,            # … et la semaine la + chaude du premier
     "lignes": [28.0],                 # lignes horizontales (°C)
 }
 FICHIER_DEFAUT = "H1a_th_d"

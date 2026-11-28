@@ -14,7 +14,7 @@
  l'Excel et le lire avec valeur(hyp, "<id>") : jamais en dur.
 
  Ce que l'analyse `a` met à disposition (calcul/analyse.py) :
-   a.serie.t, a.serie.horodatage   températures horaires, heure légale
+   a.serie.t, a.serie.horodatage   températures horaires, heure affichée (a.serie.horodatage_legal : heure légale de calcul)
    a.dh_h, a.seuil                 DH et seuil de chaque heure
    a.est_jour, a.est_nuit, a.est_ete   masques horaires
    a.jours                         par jour : tmoy, tmax, tmin, dh

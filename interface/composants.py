@@ -20,6 +20,9 @@ import pandas as pd
 import streamlit as st
 
 from calcul.format_fr import nombre
+from calcul.hypotheses import libelle_occupation
+from calcul.occupation import USAGE_AUTRE, usage_du_scenario
+from calcul.interieur import texte_exterieur
 from config import charte
 from config.charte import (BLEU_CLAIR, BLEU_FRAIS, CORAIL, COULEUR_FICHIER_1, COULEUR_FICHIER_2, COULEURS_BAISSE,
                            COULEURS_HAUSSE, GRIS_DOUX)
@@ -80,21 +83,27 @@ def logo_onde(taille: int = TAILLE_LOGO) -> str:
 # EN-TÊTE ET NOM DU FICHIER
 # ============================================================
 
-def haut_de_page(serie, onglets: list, cle_onglet: str, serie_b=None) -> str:
+def haut_de_page(serie, onglets: list, cle_onglet: str, serie_b=None, bouton_import=None) -> str:
     """
     Bloc fixé en haut de la page : en-tête, barre des onglets, nom du fichier en cours.
     serie_b (onglet Comparer) : les deux noms côte à côte, chacun dans sa couleur.
+    bouton_import : fonction qui place le petit bouton d'import à droite de l'en-tête.
     Onglet Accueil : pas de nom de fichier (0.9.11).
     Renvoie l'onglet choisi (seul son contenu est calculé ensuite).
     """
     st.markdown(css(), unsafe_allow_html=True)
     st.session_state.setdefault(cle_onglet, onglets[0])
     with st.container(key="haut_fixe"):
-        st.markdown(
-            f'<div class="entete"><div class="logo">{logo_onde()}</div>'
-            f'<div><div class="nom">Météo et Chaleur</div>'
-            f'<div class="sous">Analyser la météo sous l\'angle de l\'inconfort d\'été</div></div>'
-            f'<div class="version">v<b>{VERSION}</b> · {STATUT_VERSION}</div>{logo_hub()}</div>', unsafe_allow_html=True)
+        # en-tête et bouton d'import sur une même ligne (le bouton prend sa largeur, l'en-tête le reste)
+        with st.container(key="ligne_entete", horizontal=True, vertical_alignment="center", gap="small"):
+            st.markdown(
+                f'<div class="entete"><div class="logo">{logo_onde()}</div>'
+                f'<div><div class="nom">Météo et Chaleur</div>'
+                f'<div class="sous">Analyser la météo sous l\'angle de l\'inconfort d\'été</div></div>'
+                f'<div class="version">v<b>{VERSION}</b> · {STATUT_VERSION}</div>{logo_hub()}</div>',
+                unsafe_allow_html=True, width="stretch")
+            if bouton_import is not None:
+                bouton_import()
         with st.container(key="barre_onglets"):
             onglet = st.segmented_control("Onglets", onglets, key=cle_onglet, required=True,
                                           label_visibility="collapsed")
@@ -133,14 +142,24 @@ def titre_fichier(serie, serie_b=None):
 
 def bandeau_hypotheses(reglage, analyse, hyp, libelles_semaine, aller_methode=None):
     puces = []
+    s = analyse.serie
+    if s.est_interieur:                                    # fichier intérieur (0.9.22)
+        puces.append(f"fichier intérieur · température {s.meta.get('temperature', 'opérative')}")
+    if s.brasseurs:                                        # brasseurs d'air (0.9.24)
+        puces.append(s.brasseurs["texte"])
     if analyse.methode_effective == "RE2020":
         puces += [f"RE2020 · seuil {hyp['seuil_nuit_dh']['valeur']:g} → {hyp['seuil_jour_max']['valeur']:g} °C",
-                  "température fichier lissée (RE2020)"]
+                  f"seuil calculé sur {texte_exterieur(s)}" if s.est_interieur
+                  else "température fichier lissée (RE2020)"]
+        if reglage["occupation"] and usage_du_scenario(reglage.get("occupation_perso")) == USAGE_AUTRE:
+            puces.append("seuil adaptatif aussi la nuit (bureaux, enseignement)")     # (2545), 0.9.27
     else:
         puces.append(f"basic · {hyp['seuil_nuit_dh']['valeur']:g} °C nuit / {hyp['seuil_jour_max']['valeur']:g} °C jour")
-    puces.append("occupation logement" if reglage["occupation"] else "24h/24, sans occupation")
+    puces.append(libelle_occupation(reglage))
     puces.append(f"nuit {hyp['nuit_debut']['valeur']:g}h-{hyp['nuit_fin']['valeur']:g}h")
-    if analyse.serie.decalage_utc:
+    if analyse.serie.correction_hiver is not None and analyse.serie.correction_hiver.any():
+        puces.append("heure légale = UTC + 1 l'hiver, UTC + 2 l'été")
+    elif analyse.serie.decalage_utc:
         puces.append(f"heure légale = UTC + {analyse.serie.decalage_utc}")
     puces.append(f"semaine : {libelles_semaine[reglage['critere_semaine']].lower()}")
     contenu = "".join(f'<span class="puce">{html.escape(p)}</span>' for p in puces)
