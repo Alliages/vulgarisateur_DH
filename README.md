@@ -1,18 +1,36 @@
+<div align="center">
+
+<img src="interface/favicon.svg" alt="Logo" width="120">
+
+[![Tests](https://github.com/Alliages/vulgarisateur_DH/actions/workflows/tests.yml/badge.svg)](https://github.com/Alliages/vulgarisateur_DH/actions/workflows/tests.yml)
+[![Python](https://img.shields.io/badge/python-3.10%2B-3776ab.svg)](requirements.txt)
+[![Version](https://img.shields.io/badge/version-0.9.27-0f7173.svg)](CHANGELOG.md)
+[![Licence](https://img.shields.io/github/license/Alliages/vulgarisateur_DH.svg)](LICENSE)
+
 # Météo et Chaleur
 
-Un outil pour lire un fichier météo sous l'angle de l'inconfort d'été : degrés-heures (DH) selon la
-méthode RE2020, nuits tropicales, journée et semaine les plus chaudes. Il compare deux fichiers, crée
-des journées ou des semaines types, et exporte les résultats.
+**Lire un fichier météo sous l'angle de l'inconfort d'été : degrés-heures RE2020, nuits tropicales, journée et semaine les plus chaudes.**
 
-**Utiliser l'outil en ligne : [vulgarisateurdh.streamlit.app](https://vulgarisateurdh.streamlit.app/)**
-(rien à installer). Il se lance aussi sur votre ordinateur (« Installer et lancer en local », partie 2).
+[![Streamlit App](https://static.streamlit.io/badges/streamlit_badge_black_white.svg)](https://vulgarisateurdh.streamlit.app/)
 
-> Document non officiel. Les DH sont calculés sur la **température du fichier**, prise comme si c'était
-> la température intérieure. L'outil est fait, en base, pour des fichiers de températures extérieures
-> (fichiers météo) : c'est alors un indicateur de sévérité du climat, pas le DH d'un bâtiment. Il peut
-> aussi s'utiliser avec n'importe quel fichier horaire, y compris des résultats de simulation de
+[Utiliser l'outil](https://vulgarisateurdh.streamlit.app/) · [Utilisateurs](#partie-1--pour-les-utilisateurs) · [Développeurs](#partie-2--pour-les-développeurs-et-les-relecteurs) · [Installation](#installer-et-lancer-en-local) · [Vérifier le calcul](#vérifier-le-calcul) · [Versions](#versions)
+
+> Document non officiel. Version 0.9.27, version de test.
+
+</div>
+
+Un outil en ligne pour lire un fichier météo sous l'angle de l'inconfort d'été : degrés-heures (DH)
+selon la méthode RE2020, nuits tropicales, journée et semaine les plus chaudes. Il compare deux
+fichiers, crée des journées ou des semaines types, et exporte les résultats. Rien à installer : il se
+lance aussi sur votre ordinateur (« Installer et lancer en local », partie 2).
+
+> Les DH sont calculés sur la **température du fichier**, prise comme si c'était la température
+> intérieure. L'outil est fait, en base, pour des fichiers de températures extérieures (fichiers
+> météo) : c'est alors un indicateur de sévérité du climat, pas le DH d'un bâtiment. Il peut aussi
+> s'utiliser avec n'importe quel fichier horaire, y compris des résultats de simulation de
 > températures intérieures.
-> Version 0.9.27, version de test.
+
+> Avec l'aide du [Hub des Prescripteurs Bas Carbone](https://www.ifpeb.fr/travaux/le-hub-des-prescripteurs-bas-carbone/)
 
 ![Capture d'écran de l'outil](docs/capture-accueil.png)
 
