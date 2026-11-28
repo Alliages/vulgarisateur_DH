@@ -56,6 +56,14 @@ Dernier chiffre **pair** = gros changement, **impair** = correction.
   carte DH (`calcul/indicateurs/dh.py`), légende de l'onglet Analyser ; « Appliquer » par `st.rerun()`.
 - Logo du HUB des Prescripteurs Bas Carbone dans l'en-tête et lien sur la page d'accueil, repris du dépôt GitHub
   (commits du 15/11/2026).
+- **Bouton d'import discret dans l'en-tête** (28/11/2026) : la zone « Ouvrir directement » quitte le menu de
+  gauche. À sa place, une petite icône d'import, sans libellé, à droite de l'en-tête (infobulle « Importer un
+  fichier ») ; au clic, un popover avec la même zone de dépôt (un ou deux CSV, « 5 Mo max · température + seuil,
+  ou 2 fichiers à comparer »). Le popover se referme seul après un import réussi ; il reste ouvert sur un message
+  d'erreur ou sur la question « Comment ouvrir … ? ». Lecture, réglages supposés et bandeau « Modifier » : inchangés.
+  Code : `bouton()` dans `interface/depot_rapide.py` (`st.popover(on_change="rerun", key="import_entete")`, fermé
+  par `st.session_state` dans `_executer`) ; paramètre `bouton_import` de `haut_de_page`
+  (`interface/composants.py`) ; styles `.st-key-import_entete` et `.st-key-ligne_entete`.
 - Tests : `memes_dates` (`tests/test_analyse.py`) ; `test_mois_du_ruban_comme_les_scenarios_th_bce`,
   `test_scenarios_re2020_heures_et_semaines`, `test_scenarios_re2020_identiques_au_classeur` (lu dans le classeur
   de l'explorateur, sauté s'il est absent), `test_nom_du_scenario_et_libelles` (`tests/test_occupation.py`) ;

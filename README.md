@@ -34,8 +34,8 @@ Par défaut, tout suit la méthode RE2020 (arrêté du 4 août 2021, annexe III,
 1. **Choisir le fichier météo** : dans le menu de gauche, bouton « Changer de fichier ».
    La fenêtre de choix propose une recherche et les familles de fichiers (RE2020, Observations…) : pour
    chacune, une mini carte de France des zones (clic sur une zone pour filtrer) et les fichiers par zone,
-   avec leur DH et leurs nuits ≥ 20 °C. Pour votre propre fichier, glissez-le dans la zone « Ouvrir
-   directement » du menu de gauche (voir « Importer votre fichier »).
+   avec leur DH et leurs nuits ≥ 20 °C. Pour votre propre fichier, cliquez sur la petite icône d'import
+   à droite de l'en-tête et glissez-le dans la zone qui s'ouvre (voir « Importer votre fichier »).
 2. **Lire l'onglet ① Analyser** : dix cartes d'indicateurs, l'année heure par heure (zoom à la
    molette ou avec le curseur ; en bas, une barre bleue par nuit ≥ 20 °C, bleu nuit si ≥ 24 °C), puis la
    semaine et la journée les plus chaudes. La pastille « i » de
@@ -476,7 +476,10 @@ Les tests d'origine du module sont repris dans `tests/test_brasseurs.py`.
 
 ### Ouverture directe (0.9.25)
 
-Zone de dépôt du menu de gauche (`interface/depot_rapide.py`, `st.file_uploader(accept_multiple_files=True)`) ; la
+Zone de dépôt dans le popover du petit bouton d'import de l'en-tête depuis la 0.9.27, avant dans le menu de gauche
+(`interface/depot_rapide.py` : `bouton()` → `st.popover(on_change="rerun", key="import_entete")`, refermé après un
+import réussi en passant `st.session_state["import_entete"]` à False dans `_executer` ; puis
+`st.file_uploader(accept_multiple_files=True)`) ; la
 reconnaissance est dans `calcul/import_rapide.py`, sans Streamlit :
 
 1. `reconnaitre(nom, contenu)` lit l'en-tête (`lire_csv_importe`, séparateur détecté comme à l'import) et devine
